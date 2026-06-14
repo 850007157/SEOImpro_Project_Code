@@ -15,7 +15,7 @@ const {
   generateCompetitorBattleAnalysis,
   generateFullReport,
 } = require('../services/aiFeaturesService');
-
+ 
 const router = express.Router();
 
 // All routes in this file require authentication
