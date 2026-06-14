@@ -2,17 +2,20 @@ import { useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { analyseAPI } from '../services/api'
 import ScoreRing from '../components/ScoreRing'
+import CompareDashboard, { WinnerSummaryCard } from './CompareDashboard'
 import './ComparePage.css'
 
 const METRICS = [
-  { key: 'overallScore',   label: 'Overall Score',       icon: '🏆', unit: '/100', higherBetter: true },
-  { key: 'metaScore',      label: 'Meta Score',           icon: '🏷️', unit: '/100', higherBetter: true },
-  { key: 'contentScore',   label: 'Content Score',        icon: '📝', unit: '/100', higherBetter: true },
-  { key: 'technicalScore', label: 'Technical Score',      icon: '⚙️', unit: '/100', higherBetter: true },
-  { key: 'socialScore',    label: 'Social Score',         icon: '📡', unit: '/100', higherBetter: true },
-  { key: 'loadTime',       label: 'Load Time',            icon: '⏱',  unit: 'ms',   higherBetter: false },
-  { key: 'pageSizeKb',     label: 'Page Size',            icon: '📦', unit: 'KB',   higherBetter: false },
-  { key: 'totalWords',     label: 'Word Count',           icon: '📊', unit: '',     higherBetter: true },
+  { key: 'overallScore',   label: 'Overall Score',    icon: '🏆', unit: '/100', higherBetter: true },
+  { key: 'metaScore',      label: 'Meta Score',        icon: '🏷️', unit: '/100', higherBetter: true },
+  { key: 'contentScore',   label: 'Content Score',     icon: '📝', unit: '/100', higherBetter: true },
+  { key: 'technicalScore', label: 'Technical Score',   icon: '⚙️', unit: '/100', higherBetter: true },
+  { key: 'socialScore',    label: 'Social Score',      icon: '📡', unit: '/100', higherBetter: true },
+  { key: 'imageScore',     label: 'Image Score',       icon: '🖼️', unit: '/100', higherBetter: true },
+  { key: 'backlinkScore',  label: 'Backlink Score',    icon: '🔗', unit: '/100', higherBetter: true },
+  { key: 'loadTime',       label: 'Load Time',         icon: '⏱',  unit: 'ms',   higherBetter: false },
+  { key: 'pageSizeKb',     label: 'Page Size',         icon: '📦', unit: 'KB',   higherBetter: false },
+  { key: 'totalWords',     label: 'Word Count',        icon: '📊', unit: '',     higherBetter: true },
 ]
 
 const CHECKS = [
@@ -31,86 +34,34 @@ const CHECKS = [
 ]
 
 const BULK_MAX = 50
+
+// ── Backend score keys — same categories the analyser page uses ──────────────
+// The API already computes these using the exact same logic as AnalysisPage.
+// We never recalculate scores in the frontend.
 const CORE_METRICS = [
-  { key: 'title', label: '📄 Page Title', weight: 0.15 },
-  { key: 'description', label: '📝 Meta Description', weight: 0.15 },
-  { key: 'headings', label: '📋 Headings', weight: 0.12 },
-  { key: 'pageSpeed', label: '⚡ Page Speed', weight: 0.18 },
-  { key: 'mobileFriendly', label: '📱 Mobile Friendly', weight: 0.15 },
-  { key: 'links', label: '🔗 Links', weight: 0.15 },
-  { key: 'keywordPresence', label: '🔑 Keyword Presence', weight: 0.10 },
+  { key: 'metaScore',      label: '🏷️ Meta' },
+  { key: 'contentScore',   label: '📝 Content' },
+  { key: 'technicalScore', label: '⚙️ Technical' },
+  { key: 'socialScore',    label: '📡 Social' },
+  { key: 'imageScore',     label: '🖼️ Images' },
+  { key: 'backlinkScore',  label: '🔗 Backlinks' },
 ]
 
-// ── Scoring helpers ──────────────────────────────────────────────────────────
-function scoreTitle(title) {
-  if (!title) return 0
-  const len = title.length
-  if (len >= 30 && len <= 60) return 100
-  if (len < 30) return Math.max(20, len * 2.5)
-  return Math.max(30, 100 - (len - 60) * 2)
-}
-function scoreDescription(desc) {
-  if (!desc) return 0
-  const len = desc.length
-  if (len >= 120 && len <= 160) return 100
-  if (len < 120) return Math.max(40, (len / 120) * 100)
-  return Math.max(50, 100 - (len - 160) * 1.5)
-}
-function scoreHeadings(headings) {
-  if (!headings) return 0
-  const h1Count = headings.h1?.length || 0
-  const h2Count = headings.h2?.length || 0
-  if (h1Count !== 1) return 30
-  if (h2Count === 0) return 60
-  return h1Count === 1 && h2Count > 0 ? 100 : 70
-}
-function scorePageSpeed(loadTime, pageSizeKb) {
-  if (loadTime == null) return 50
-  const timeScore = loadTime < 2000 ? 100 : loadTime < 4000 ? 70 : loadTime < 6000 ? 40 : 20
-  const sizeScore = pageSizeKb == null ? 50 : pageSizeKb < 500 ? 100 : pageSizeKb < 1000 ? 70 : 40
-  return Math.round((timeScore * 0.6 + sizeScore * 0.4))
-}
-function scoreMobileFriendly(data) {
-  if (!data) return 0
-  const hasViewport = !!data.viewport
-  const goodSpeed = data.loadTime != null && data.loadTime < 3000
-  const reasonableSize = data.pageSizeKb != null && data.pageSizeKb < 1200
-  return (hasViewport ? 40 : 0) + (goodSpeed ? 35 : 0) + (reasonableSize ? 25 : 0)
-}
-function scoreLinks(data) {
-  if (!data) return 50
-  const totalLinks = (data.links?.total || 0)
-  const internalLinks = (data.links?.internal || 0)
-  const externalLinks = (data.links?.external || 0)
-  if (totalLinks === 0) return 30
-  if (internalLinks === 0) return 40
-  const balanceScore = internalLinks > 0 && externalLinks > 0 ? 100 : 60
-  const countScore = totalLinks > 5 && totalLinks < 100 ? 100 : totalLinks > 100 ? 40 : 70
-  return Math.round((balanceScore * 0.6 + countScore * 0.4))
-}
-function scoreKeywordPresence(keywordData) {
-  if (!keywordData || keywordData.length === 0) return 30
-  const density = parseFloat(keywordData[0]?.density || 0)
-  if (density >= 1 && density <= 3) return 100
-  if (density > 0 && density < 1) return 70
-  if (density > 3 && density <= 5) return 60
-  if (density > 5) return 30
-  return 50
-}
-function calculateCompositeScore(result) {
-  if (!result.success || !result.data) return 0
-  const data = result.data
-  const scores = {
-    title: scoreTitle(data.title),
-    description: scoreDescription(data.description),
-    headings: scoreHeadings(data.headings),
-    pageSpeed: scorePageSpeed(data.loadTime, data.pageSizeKb),
-    mobileFriendly: scoreMobileFriendly(data),
-    links: scoreLinks(data.links),
-    keywordPresence: scoreKeywordPresence(data.keywordData),
+// Pass API data straight through — no frontend recalculation
+function extractScores(result) {
+  if (!result.success || !result.data) return { score: 0, metrics: {} }
+  const d = result.data
+  return {
+    score: d.overallScore || 0,
+    metrics: {
+      metaScore:      d.metaScore      || 0,
+      contentScore:   d.contentScore   || 0,
+      technicalScore: d.technicalScore || 0,
+      socialScore:    d.socialScore    || 0,
+      imageScore:     d.imageScore     || 0,
+      backlinkScore:  d.backlinkScore  || 0,
+    },
   }
-  const composite = CORE_METRICS.reduce((sum, m) => sum + (scores[m.key] || 0) * m.weight, 0)
-  return { score: Math.round(composite), metrics: scores }
 }
 
 // ── Utility ──────────────────────────────────────────────────────────────────
@@ -250,11 +201,11 @@ function SearchCompareSection() {
   }
 
   const rankedResults = () => {
-    const withScores = results
+    return results
       .filter(r => r.success && r.data)
       .map(r => {
-        const sc = calculateCompositeScore(r)
-        return { ...r, compositeScore: sc.score, metrics: sc.metrics }
+        const { score, metrics } = extractScores(r)
+        return { ...r, compositeScore: score, metrics }
       })
       .filter(r => {
         if (!filterText) return true
@@ -263,7 +214,6 @@ function SearchCompareSection() {
       })
       .sort((a, b) => b.compositeScore - a.compositeScore)
       .map((r, idx) => ({ ...r, rank: idx + 1 }))
-    return withScores
   }
 
   const exportCSV = () => {
@@ -271,17 +221,15 @@ function SearchCompareSection() {
     if (!rows.length) { setNotice('No results to export.'); return }
 
     const headers = [
-      'Rank', 'URL', 'Domain', 'SearchQuery', 'OverallScore', 'CompositeScore',
+      'Rank', 'URL', 'Domain', 'SearchQuery',
+      'OverallScore', 'MetaScore', 'ContentScore', 'TechnicalScore', 'SocialScore', 'ImageScore', 'BacklinkScore',
       'Title', 'MetaDescription', 'H1', 'PageSpeed_ms', 'PageSize_KB',
       'TopKeyword', 'TopKeywordDensity', 'HTTPS', 'HasSitemap', 'HasSchema',
       'InternalLinks', 'ExternalLinks',
-      'TitleScore', 'DescriptionScore', 'HeadingsScore', 'PageSpeedScore',
-      'MobileFriendlyScore', 'LinksScore', 'KeywordPresenceScore'
     ]
     const csvLines = [headers.join(',')]
     rows.forEach(r => {
       const d = r.data || {}
-      const m = r.metrics || {}
       const tk = d.keywordData?.[0]?.keyword ?? ''
       const td = d.keywordData?.[0]?.density ?? ''
       csvLines.push([
@@ -290,7 +238,12 @@ function SearchCompareSection() {
         `"${(d.domain || '').replace(/"/g, '""')}"`,
         `"${query.replace(/"/g, '""')}"`,
         d.overallScore || '',
-        r.compositeScore || '',
+        d.metaScore || '',
+        d.contentScore || '',
+        d.technicalScore || '',
+        d.socialScore || '',
+        d.imageScore || '',
+        d.backlinkScore || '',
         `"${(d.title || '').replace(/"/g, '""')}"`,
         `"${(d.description || '').replace(/"/g, '""')}"`,
         `"${(d.headings?.h1?.[0] || '').replace(/"/g, '""')}"`,
@@ -303,13 +256,6 @@ function SearchCompareSection() {
         d.schema?.exists ? 'Yes' : 'No',
         d.links?.internal || '',
         d.links?.external || '',
-        m.title || '',
-        m.description || '',
-        m.headings || '',
-        m.pageSpeed || '',
-        m.mobileFriendly || '',
-        m.links || '',
-        m.keywordPresence || '',
       ].join(','))
     })
 
@@ -394,6 +340,13 @@ function SearchCompareSection() {
       {/* Results */}
       {ranked.length > 0 && (
         <div className="cmp-bulk-results" style={{ marginTop: 32 }}>
+
+          {/* ── Winner summary card ── */}
+          <WinnerSummaryCard
+            sites={ranked.map(r => ({ ...r.data, compositeScore: r.compositeScore, url: r.url }))}
+            colors={['#00e5ff','#a855f7','#10b981','#f59e0b','#ef4444','#f97316']}
+          />
+
           <div className="cmp-bulk-filter-bar">
             <input
               type="text"
@@ -427,7 +380,7 @@ function SearchCompareSection() {
                       <a href={r.url} target="_blank" rel="noreferrer" className="cmp-bulk-url-small">{r.url}</a>
                     </div>
                     <div className="cmp-bulk-score">
-                      <span className="cmp-bulk-score-value" style={{ color: scoreColor(r.compositeScore) }}>{r.compositeScore}</span>
+                      <span className="cmp-bulk-score-value" style={{ color: scoreColor(d.overallScore || 0) }}>{d.overallScore || 0}</span>
                       <span className="cmp-bulk-score-label">SEO Score</span>
                     </div>
                   </div>
@@ -435,7 +388,7 @@ function SearchCompareSection() {
                     {CORE_METRICS.map(metric => (
                       <div className="cmp-bulk-metric-item" key={metric.key}>
                         <div className="cmp-bulk-metric-label">{metric.label}</div>
-                        <div className={`cmp-bulk-metric-score ${getMetricClass(m[metric.key])}`}>{m[metric.key]}</div>
+                        <div className={`cmp-bulk-metric-score ${getMetricClass(d[metric.key] || 0)}`}>{d[metric.key] || 0}</div>
                       </div>
                     ))}
                   </div>
@@ -476,6 +429,15 @@ function SearchCompareSection() {
             })}
           </div>
         </div>
+      )}
+
+      {/* ── SEARCH DASHBOARD ── */}
+      {ranked.length >= 2 && !analyseLoading && (
+        <CompareDashboard
+          sites={ranked.map(r => ({ ...r.data, compositeScore: r.compositeScore, url: r.url }))}
+          mode="search"
+          query={query}
+        />
       )}
     </div>
   )
@@ -549,23 +511,23 @@ export default function ComparePage() {
 
   const bulkResultsWithRank = () => {
     if (!bulkResults.length) return bulkResults
-    const withScores = bulkResults.map((item) => {
-      const scoreData = calculateCompositeScore(item)
-      return { ...item, compositeScore: scoreData.score, metrics: scoreData.metrics }
+    const withScores = bulkResults.map(item => {
+      const { score, metrics } = extractScores(item)
+      return { ...item, compositeScore: score, metrics }
     })
-    const successfulResults = withScores.filter((item) => item.success)
+    const successfulResults = withScores.filter(item => item.success)
     const filtered = successfulResults.filter(r =>
       r.url.toLowerCase().includes(searchQuery.toLowerCase()) ||
       r.data?.domain?.toLowerCase().includes(searchQuery.toLowerCase())
     )
-    const sorted = filtered.sort((a, b) => {
-      return sortOrder === 'desc'
+    const sorted = filtered.sort((a, b) =>
+      sortOrder === 'desc'
         ? (b.compositeScore || 0) - (a.compositeScore || 0)
         : (a.compositeScore || 0) - (b.compositeScore || 0)
-    })
-    return withScores.map((item) => {
+    )
+    return withScores.map(item => {
       if (!item.success) return { ...item, rank: null }
-      const rankIndex = sorted.findIndex((ranked) => ranked.url === item.url)
+      const rankIndex = sorted.findIndex(ranked => ranked.url === item.url)
       return { ...item, rank: rankIndex !== -1 ? rankIndex + 1 : null }
     })
   }
@@ -602,28 +564,40 @@ export default function ComparePage() {
     const rows = bulkResultsWithRank().filter(r => r.success).sort((a, b) => (a.rank || 999) - (b.rank || 999))
     if (!rows.length) { setBulkNotice('No successful results to export.'); return }
     const headers = [
-      'Rank','URL','Domain','OverallScore','Title','Description','H1','PageSpeed_ms','PageSize_KB','TopKeyword','TopKeywordDensity',
-      'TitleScore','DescriptionScore','HeadingsScore','PageSpeedScore','MobileFriendlyScore','LinksScore','KeywordPresenceScore'
+      'Rank', 'URL', 'Domain',
+      'OverallScore', 'MetaScore', 'ContentScore', 'TechnicalScore', 'SocialScore', 'ImageScore', 'BacklinkScore',
+      'Title', 'MetaDescription', 'H1', 'PageSpeed_ms', 'PageSize_KB',
+      'TopKeyword', 'TopKeywordDensity', 'HTTPS', 'HasSitemap', 'HasSchema',
+      'InternalLinks', 'ExternalLinks',
     ]
     const csvLines = [headers.join(',')]
     rows.forEach(r => {
       const d = r.data || {}
-      const metrics = r.metrics || {}
       const topKeyword = d.keywordData?.[0]?.keyword ?? ''
       const topDensity = d.keywordData?.[0]?.density ?? ''
       csvLines.push([
         r.rank || '',
-        `"${(r.url || '').replace(/"/g,'""')}"`,
-        `"${(d.domain || '').replace(/"/g,'""')}"`,
-        r.compositeScore || '',
-        `"${(d.title || '').replace(/"/g,'""')}"`,
-        `"${(d.description || '').replace(/"/g,'""')}"`,
-        `"${(d.headings?.h1?.[0] || '').replace(/"/g,'""')}"`,
-        d.loadTime || '', d.pageSizeKb || '',
-        `"${String(topKeyword).replace(/"/g,'""')}"`,
+        `"${(r.url || '').replace(/"/g, '""')}"`,
+        `"${(d.domain || '').replace(/"/g, '""')}"`,
+        d.overallScore || '',
+        d.metaScore || '',
+        d.contentScore || '',
+        d.technicalScore || '',
+        d.socialScore || '',
+        d.imageScore || '',
+        d.backlinkScore || '',
+        `"${(d.title || '').replace(/"/g, '""')}"`,
+        `"${(d.description || '').replace(/"/g, '""')}"`,
+        `"${(d.headings?.h1?.[0] || '').replace(/"/g, '""')}"`,
+        d.loadTime || '',
+        d.pageSizeKb || '',
+        `"${String(topKeyword).replace(/"/g, '""')}"`,
         topDensity || '',
-        metrics.title || '', metrics.description || '', metrics.headings || '',
-        metrics.pageSpeed || '', metrics.mobileFriendly || '', metrics.links || '', metrics.keywordPresence || ''
+        d.isHttps ? 'Yes' : 'No',
+        d.sitemap?.exists ? 'Yes' : 'No',
+        d.schema?.exists ? 'Yes' : 'No',
+        d.links?.internal || '',
+        d.links?.external || '',
       ].join(','))
     })
     const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' })
@@ -693,6 +667,12 @@ export default function ComparePage() {
 
             {bothReady && (
               <>
+                {/* ── Winner summary card ── */}
+                <WinnerSummaryCard
+                  sites={[dataA, dataB].map(d => ({ ...d, url: d.url || `https://${d.domain}` }))}
+                  colors={['#00e5ff','#a855f7']}
+                />
+
                 <div className="cmp-section-title">📊 Score Breakdown</div>
                 <div className="cmp-metrics-table">
                   <div className="cmp-metrics-header">
@@ -800,7 +780,7 @@ export default function ComparePage() {
 
                 <div className="cmp-section-title" style={{ marginTop: 40 }}>🏆 Summary Verdict</div>
                 {(() => {
-                  const scoreKeys = ['overallScore', 'metaScore', 'contentScore', 'technicalScore', 'socialScore']
+                  const scoreKeys = ['overallScore', 'metaScore', 'contentScore', 'technicalScore', 'socialScore', 'imageScore', 'backlinkScore']
                   let aWins = 0, bWins = 0
                   scoreKeys.forEach(k => {
                     if ((dataA[k] || 0) > (dataB[k] || 0)) aWins++
@@ -834,6 +814,12 @@ export default function ComparePage() {
                     </div>
                   )
                 })()}
+
+                {/* ── DASHBOARD ── */}
+                <CompareDashboard
+                  sites={[dataA, dataB].map(d => ({ ...d, url: d.url || `https://${d.domain}` }))}
+                  mode="1v1"
+                />
               </>
             )}
 
@@ -879,6 +865,11 @@ export default function ComparePage() {
 
             {bulkResults.length > 0 && (
               <div className="cmp-bulk-results">
+                {/* ── Winner summary card ── */}
+                <WinnerSummaryCard
+                  sites={bulkResultsWithRank().filter(r => r.success).map(r => ({ ...r.data, compositeScore: r.compositeScore, url: r.url }))}
+                  colors={['#00e5ff','#a855f7','#10b981','#f59e0b','#ef4444','#f97316']}
+                />
                 <div className="cmp-bulk-filter-bar">
                   <input type="text" placeholder="Search websites..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="cmp-input" />
                   <button className="btn btn-outline" onClick={() => setSortOrder(prev => prev === 'desc' ? 'asc' : 'desc')}>
@@ -900,7 +891,7 @@ export default function ComparePage() {
                             <a href={d.url} target="_blank" rel="noreferrer" className="cmp-bulk-url-small">{d.url}</a>
                           </div>
                           <div className="cmp-bulk-score">
-                            <span className="cmp-bulk-score-value">{r.compositeScore}</span>
+                            <span className="cmp-bulk-score-value" style={{ color: scoreColor(d.overallScore || 0) }}>{d.overallScore || 0}</span>
                             <span className="cmp-bulk-score-label">Score</span>
                           </div>
                         </div>
@@ -908,7 +899,7 @@ export default function ComparePage() {
                           {CORE_METRICS.map(m => (
                             <div className="cmp-bulk-metric-item" key={m.key}>
                               <div className="cmp-bulk-metric-label">{m.label}</div>
-                              <div className={`cmp-bulk-metric-score ${getMetricClass(metrics[m.key])}`}>{metrics[m.key]}</div>
+                              <div className={`cmp-bulk-metric-score ${getMetricClass(d[m.key] || 0)}`}>{d[m.key] || 0}</div>
                             </div>
                           ))}
                         </div>
@@ -929,6 +920,13 @@ export default function ComparePage() {
                   })}
                 </div>
               </div>
+            )}
+            {/* ── BULK DASHBOARD ── */}
+            {bulkResults.filter(r => r.success).length >= 2 && !bulkLoading && (
+              <CompareDashboard
+                sites={bulkResultsWithRank().filter(r => r.success).map(r => ({ ...r.data, compositeScore: r.compositeScore, url: r.url }))}
+                mode="bulk"
+              />
             )}
           </div>
         )}

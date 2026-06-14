@@ -477,4 +477,174 @@ router.post('/:id/ai-keywords', authenticate, async (req, res) => {
   }
 });
 
+// ── GET /api/analyse/stats/forecast ─────────────────────────────────────────
+// Returns: historical scores per domain, linear regression forecast (30/60/90 days),
+//          anomaly flags, trend direction, and per-category sub-scores trend.
+//          Forecasts are calculated PER DOMAIN to avoid mixing different websites.
+router.get('/stats/forecast', authenticate, async (req, res) => {
+  try {
+    const userId = req.user?.id || req.user?.userId || req.userId;
+    if (!userId) return res.status(401).json({ error: 'User ID not found' });
+
+    // Fetch ALL analyses for this user ordered by date asc
+    const rows = await query(
+      `SELECT overall_score, meta_score, content_score, technical_score,
+              social_score, domain, created_at
+       FROM analyses
+       WHERE user_id = ?
+       ORDER BY created_at ASC`,
+      [userId]
+    );
+
+    if (rows.length < 2) {
+      return res.json({
+        history: [],
+        forecastsByDomain: {},
+        anomalies: [],
+        trend: 'insufficient_data',
+        trendSlope: 0,
+      });
+    }
+
+    // ── Group analyses by domain ──
+    const rowsByDomain = {};
+    rows.forEach(r => {
+      if (!rowsByDomain[r.domain]) {
+        rowsByDomain[r.domain] = [];
+      }
+      rowsByDomain[r.domain].push(r);
+    });
+
+    // ── Calculate forecast per domain ──
+    const forecastsByDomain = {};
+    const allAnomalies = [];
+
+    Object.entries(rowsByDomain).forEach(([domain, domainRows]) => {
+      if (domainRows.length < 2) {
+        // Not enough data for this domain
+        forecastsByDomain[domain] = {
+          history: [],
+          forecast: [],
+          trend: 'insufficient_data',
+          trendSlope: 0,
+          forecastAt30: null,
+          forecastAt60: null,
+          forecastAt90: null,
+          anomalies: [],
+          totalDataPoints: domainRows.length,
+        };
+        return;
+      }
+
+      // ── Convert dates to numeric x-axis (days since first analysis for this domain) ──
+      const t0 = new Date(domainRows[0].created_at).getTime();
+      const points = domainRows.map(r => ({
+        x: (new Date(r.created_at).getTime() - t0) / (1000 * 60 * 60 * 24), // days
+        y: r.overall_score,
+        domain: r.domain,
+        created_at: r.created_at,
+        meta_score: r.meta_score,
+        content_score: r.content_score,
+        technical_score: r.technical_score,
+        social_score: r.social_score,
+      }));
+
+      // ── Simple Linear Regression: y = slope * x + intercept ──
+      const n = points.length;
+      const sumX  = points.reduce((s, p) => s + p.x, 0);
+      const sumY  = points.reduce((s, p) => s + p.y, 0);
+      const sumXY = points.reduce((s, p) => s + p.x * p.y, 0);
+      const sumX2 = points.reduce((s, p) => s + p.x * p.x, 0);
+
+      const slope     = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
+      const intercept = (sumY - slope * sumX) / n;
+
+      const predict = (dayOffset) =>
+        Math.min(100, Math.max(0, Math.round(slope * dayOffset + intercept)));
+
+      // Last known day index
+      const lastDay = points[points.length - 1].x;
+
+      // Generate forecast points: next 90 days, one point every 10 days
+      const forecast = [];
+      for (let d = 10; d <= 90; d += 10) {
+        const futureDay = lastDay + d;
+        const forecastDate = new Date(t0 + futureDay * 24 * 60 * 60 * 1000);
+        forecast.push({
+          x: futureDay,
+          forecastScore: predict(futureDay),
+          created_at: forecastDate.toISOString(),
+          isForecast: true,
+        });
+      }
+
+      // ── Anomaly Detection (per domain) ──
+      // Flag any score that deviates more than 1.5 * standard deviation from rolling mean
+      const scores = points.map(p => p.y);
+      const mean = sumY / n;
+      const variance = scores.reduce((s, v) => s + Math.pow(v - mean, 2), 0) / n;
+      const stdDev = Math.sqrt(variance);
+      const threshold = Math.max(8, stdDev * 1.5); // min 8 point drop to flag
+
+      const domainAnomalies = points
+        .map((p, i) => {
+          if (i === 0) return null;
+          const prev = points[i - 1].y;
+          const drop = prev - p.y;
+          if (drop >= threshold) {
+            return {
+              created_at: p.created_at,
+              domain: p.domain,
+              score: p.y,
+              prevScore: prev,
+              drop: Math.round(drop),
+              severity: drop >= threshold * 2 ? 'critical' : 'warning',
+            };
+          }
+          return null;
+        })
+        .filter(Boolean);
+
+      allAnomalies.push(...domainAnomalies);
+
+      // ── Trend direction ──
+      const trend = slope > 0.1 ? 'improving'
+                  : slope < -0.1 ? 'declining'
+                  : 'stable';
+
+      // ── Per-category rolling averages (last 5 analyses for this domain) ──
+      const last5 = domainRows.slice(-5);
+      const categoryTrends = {
+        meta:      { recent: Math.round(last5.reduce((s,r) => s + r.meta_score, 0) / last5.length),      all: Math.round(domainRows.reduce((s,r) => s + r.meta_score, 0) / n) },
+        content:   { recent: Math.round(last5.reduce((s,r) => s + r.content_score, 0) / last5.length),   all: Math.round(domainRows.reduce((s,r) => s + r.content_score, 0) / n) },
+        technical: { recent: Math.round(last5.reduce((s,r) => s + r.technical_score, 0) / last5.length), all: Math.round(domainRows.reduce((s,r) => s + r.technical_score, 0) / n) },
+        social:    { recent: Math.round(last5.reduce((s,r) => s + r.social_score, 0) / last5.length),    all: Math.round(domainRows.reduce((s,r) => s + r.social_score, 0) / n) },
+      };
+
+      forecastsByDomain[domain] = {
+        history: points,
+        forecast,
+        trend,
+        trendSlope: Math.round(slope * 100) / 100,
+        forecastAt30: predict(lastDay + 30),
+        forecastAt60: predict(lastDay + 60),
+        forecastAt90: predict(lastDay + 90),
+        categoryTrends,
+        totalDataPoints: n,
+        anomalies: domainAnomalies,
+      };
+    });
+
+    res.json({
+      forecastsByDomain,
+      anomalies: allAnomalies,
+      totalDomains: Object.keys(forecastsByDomain).length,
+    });
+
+  } catch (err) {
+    console.error('[Forecast API Error]:', err.message);
+    res.status(500).json({ error: 'Could not generate forecast: ' + err.message });
+  }
+});
+
 module.exports = router;

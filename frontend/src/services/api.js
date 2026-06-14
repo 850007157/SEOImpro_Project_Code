@@ -40,15 +40,17 @@ export const authAPI = {
 }
 
 export const analyseAPI = {
-  analyse: (url) => api.post('/analyse', { url }),
-  compare: (url1, url2) => api.post('/analyse/compare', { url1, url2 }),
-  bulkAnalyse: (urls) => api.post('/analyse/bulk', { urls }),
-  searchUrls: (query) => api.post('/analyse/search-urls', { query }),
-  getById: (id) => api.get(`/analyse/${id}`),
-  deleteById: (id) => api.delete(`/analyse/${id}`),
-  stats: () => api.get('/analyse/stats/overview'),
-  trend: () => api.get('/analyse/stats/trend'),
-  aiKeywords: (id) => api.post(`/analyse/${id}/ai-keywords`),
+  analyse:      (url) => api.post('/analyse', { url }),
+  compare:      (url1, url2) => api.post('/analyse/compare', { url1, url2 }),
+  bulkAnalyse:  (urls) => api.post('/analyse/bulk', { urls }),
+  searchUrls:   (query) => api.post('/analyse/search-urls', { query }),
+  getById:      (id) => api.get(`/analyse/${id}`),
+  deleteById:   (id) => api.delete(`/analyse/${id}`),
+  history:      (page = 1, limit = 50) => api.get(`/analyse/history?page=${page}&limit=${limit}`),
+  stats:        () => api.get('/analyse/stats/overview'),
+  trend:        () => api.get('/analyse/stats/trend'),
+  forecast:     () => api.get('/analyse/stats/forecast'),
+  aiKeywords:   (id) => api.post(`/analyse/${id}/ai-keywords`),
 }
 
 export const chatAPI = {
