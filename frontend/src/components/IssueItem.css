@@ -1,0 +1,24 @@
+.issue-item {
+  display: flex; gap: 12px; align-items: flex-start;
+  background: var(--surface); border: 1px solid var(--border2);
+  border-radius: 12px; padding: 14px 16px;
+  cursor: pointer; transition: border-color 0.2s;
+  animation: fadeUp 0.4s ease both;
+}
+.issue-item:hover { border-color: var(--border2); background: var(--surface2); }
+.issue-item.critical { border-left: 3px solid var(--danger); }
+.issue-item.warning  { border-left: 3px solid var(--warn); }
+.issue-item.info     { border-left: 3px solid var(--accent); }
+.issue-icon { font-size: 16px; flex-shrink: 0; margin-top: 1px; }
+.issue-body { flex: 1; }
+.issue-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.issue-title { font-size: 14px; font-weight: 600; flex: 1; }
+.issue-chevron { font-size: 10px; color: var(--muted); margin-left: auto; }
+.issue-details { margin-top: 10px; }
+.issue-desc { font-size: 13px; color: var(--muted2); line-height: 1.6; margin-bottom: 10px; }
+.issue-fix {
+  background: var(--surface2); border-left: 3px solid var(--accent2);
+  border-radius: 8px; padding: 10px 14px;
+  font-size: 13px; display: flex; flex-direction: column; gap: 4px;
+}
+.issue-fix strong { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text); }

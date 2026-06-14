@@ -1,0 +1,45 @@
+.dashboard-page { padding: 40px 0 80px; }
+.dash-header {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  margin-bottom: 36px; gap: 16px; flex-wrap: wrap;
+}
+.dash-title {
+  font-family: var(--display); font-size: 28px; font-weight: 800;
+  letter-spacing: -0.5px; margin-bottom: 6px;
+}
+.dash-title span { color: var(--accent); }
+.dash-loading { display: grid; grid-template-columns: repeat(4,1fr); gap: 16px; margin-bottom: 32px; }
+
+.stats-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px; margin-bottom: 36px;
+}
+.stat-card { text-align: center; padding: 28px 20px; }
+.stat-card-icon { font-size: 28px; margin-bottom: 10px; }
+.stat-card-num {
+  font-family: var(--display); font-size: 36px; font-weight: 800;
+  letter-spacing: -1px; margin-bottom: 6px;
+}
+.stat-card-label { font-size: 13px; color: var(--muted2); }
+.stat-card-url { margin-top: 6px; }
+
+.dash-section-title {
+  font-family: var(--display); font-size: 18px; font-weight: 700;
+  margin-bottom: 16px; display: flex; align-items: center; gap: 12px;
+}
+.dash-section-title::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+.recent-list { display: flex; flex-direction: column; gap: 12px; }
+.recent-item {
+  display: flex; align-items: center; gap: 20px;
+  padding: 16px 20px; animation: fadeUp 0.4s ease both;
+}
+.recent-info { flex: 1; }
+.recent-domain { font-size: 15px; font-weight: 600; margin-bottom: 2px; }
+.recent-url { margin-bottom: 4px; }
+
+.dash-empty {
+  text-align: center; padding: 60px 20px;
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+}
+.dash-empty h3 { font-family: var(--display); font-size: 22px; font-weight: 700; }

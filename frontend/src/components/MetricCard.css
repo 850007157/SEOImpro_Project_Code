@@ -1,0 +1,17 @@
+.metric-card {
+  background: var(--surface); border: 1px solid var(--border2);
+  border-radius: var(--radius-lg); padding: 18px;
+  animation: fadeUp 0.4s ease both;
+  transition: transform 0.2s;
+}
+.metric-card:hover { transform: translateY(-2px); }
+.metric-card.good  { border-left: 3px solid var(--accent3); }
+.metric-card.warn  { border-left: 3px solid var(--warn); }
+.metric-card.bad   { border-left: 3px solid var(--danger); }
+.metric-card.neutral { border-left: 3px solid var(--muted); }
+
+.mc-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
+.mc-icon { font-size: 22px; }
+.mc-label { font-size: 12px; color: var(--muted2); font-weight: 500; margin-bottom: 4px; }
+.mc-value { font-family: var(--display); font-size: 20px; font-weight: 700; margin-bottom: 4px; word-break: break-word; }
+.mc-desc { font-size: 12px; color: var(--muted); line-height: 1.5; }
